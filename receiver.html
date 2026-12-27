@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KingdomBible — Receptor Cast</title>
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0b1220; color: #fff;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #stage {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 6vh 7vw; text-align: center;
+      background: linear-gradient(135deg, #0b132b 0%, #1c2541 48%, #3a506b 100%);
+      transition: background 0.35s ease;
+    }
+    #scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.42); pointer-events: none; z-index: 1; }
+    #bgVideo, #slideImg, #slideVideo {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; display: none; z-index: 0;
+    }
+    #slideImg, #slideVideo { object-fit: contain; background: #000; z-index: 3; }
+    #content {
+      position: relative; z-index: 4; max-width: 92vw; max-height: 86vh;
+      display: flex; flex-direction: column; gap: 20px; align-items: center;
+      transition: opacity 0.25s ease;
+    }
+    #mainText { font-size: 54px; line-height: 1.25; white-space: pre-wrap; text-shadow: 0 3px 14px rgba(0,0,0,0.72); }
+    #refText { font-size: 32px; font-weight: 700; color: #facc15; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }
+    #banner {
+      position: fixed; left: 4vw; right: 4vw; bottom: 3vh; z-index: 10;
+      background: rgba(15,23,42,0.88); color: #f8fafc;
+      border-left: 5px solid #facc15; border-radius: 10px;
+      padding: 12px 22px; font-size: 28px; font-weight: 700;
+      display: none; text-align: left;
+    }
+    #blackout { position: fixed; inset: 0; background: #000; z-index: 20; display: none; }
+    #statusDot {
+      position: fixed; top: 14px; right: 16px; z-index: 30;
+      width: 8px; height: 8px; border-radius: 50%; background: rgba(34,197,94,0.45);
+    }
+  </style>
+</head>
+<body>
+  <video id="bgVideo" autoplay muted loop playsinline></video>
+  <div id="scrim"></div>
+  <img id="slideImg" alt="" />
+  <video id="slideVideo" autoplay playsinline></video>
+  <div id="stage">
+    <div id="content">
+      <div id="mainText">KingdomBible</div>
+      <div id="refText">Receptor conectado · Listo para proyectar</div>
+    </div>
+  </div>
+  <div id="banner"></div>
+  <div id="blackout"></div>
+  <div id="statusDot"></div>
+  <audio id="bgAudio" preload="auto" loop></audio>
+
+  <script>
+    const NS = "urn:x-cast:com.kingdombible.projector";
+    const GRADIENTS = {
+      midnight_royal: "linear-gradient(135deg, #0b132b 0%, #1c2541 48%, #3a506b 100%)",
+      dawn_gold: "linear-gradient(135deg, #1a1423 0%, #5c2751 45%, #c87d55 100%)",
+      ocean_deep: "linear-gradient(135deg, #03045e 0%, #0077b6 55%, #00b4d8 100%)",
+      forest_mist: "linear-gradient(135deg, #081c15 0%, #1b4332 52%, #2d6a4f 100%)",
+      purple_worship: "linear-gradient(135deg, #10002b 0%, #3c096c 52%, #7b2cbf 100%)",
+      warm_amber: "linear-gradient(135deg, #2b1810 0%, #7c2d12 52%, #d97706 100%)",
+      crimson_cross: "linear-gradient(135deg, #1b070c 0%, #641220 55%, #a11d33 100%)",
+      slate_clean: "linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #334155 100%)",
+      aurora_teal: "linear-gradient(135deg, #042f2e 0%, #0f766e 50%, #2dd4bf 100%)",
+      sunset_coral: "linear-gradient(135deg, #2d142c 0%, #801336 48%, #ee4540 100%)",
+      emerald_mist: "linear-gradient(135deg, #052e16 0%, #166534 52%, #15803d 100%)",
+      velvet_wine: "linear-gradient(135deg, #1f0a1d 0%, #4c1d4b 52%, #831843 100%)",
+      editorial_blue: "linear-gradient(135deg, #0c192c 0%, #1e3a8a 52%, #3b82f6 100%)",
+      cosmic_indigo: "linear-gradient(135deg, #0f0c29 0%, #302b63 52%, #24243e 100%)",
+      graphite_min: "linear-gradient(135deg, #111827 0%, #1f2937 52%, #374151 100%)",
+      cream_warm: "linear-gradient(135deg, #292524 0%, #57534e 52%, #a8a29e 100%)",
+    };
+    const stage = document.getElementById("stage");
+    const scrim = document.getElementById("scrim");
+    const content = document.getElementById("content");
+    const mainText = document.getElementById("mainText");
+    const refText = document.getElementById("refText");
+    const banner = document.getElementById("banner");
+    const blackout = document.getElementById("blackout");
+    const bgAudio = document.getElementById("bgAudio");
+    const slideImg = document.getElementById("slideImg");
+    const slideVideo = document.getElementById("slideVideo");
+    let lastAudioUrl = "";
+
+    function applyState(st) {
+      if (!st || st.frozen) return;
+      // Independent background music (NEVER interrupts slides!)
+      if (st.bgMusicUrl && st.bgMusicPlaying) {
+        if (lastAudioUrl !== st.bgMusicUrl) { lastAudioUrl = st.bgMusicUrl; bgAudio.src = st.bgMusicUrl; }
+        bgAudio.loop = st.bgMusicLoop !== false;
+        bgAudio.volume = Math.max(0, Math.min(1, st.bgMusicVolume != null ? Number(st.bgMusicVolume) : 0.35));
+        if (bgAudio.paused) bgAudio.play().catch(() => {});
+      } else if (!bgAudio.paused) {
+        bgAudio.pause();
+      }
+
+      const style = st.style || {};
+      blackout.style.display = st.mode === "blackout" ? "block" : "none";
+
+      if ((st.mode === "image" || st.mode === "video") && st.mediaUrl && !st.hidden) {
+        content.style.display = "none";
+        if (st.mode === "image") {
+          slideVideo.pause(); slideVideo.style.display = "none";
+          slideImg.src = st.mediaUrl; slideImg.style.display = "block";
+        } else {
+          slideImg.style.display = "none";
+          slideVideo.src = st.mediaUrl; slideVideo.loop = !!st.mediaLoop;
+          slideVideo.muted = !!st.mediaMuted; slideVideo.style.display = "block";
+          if (st.mediaPaused) slideVideo.pause(); else slideVideo.play().catch(() => {});
+        }
+        return;
+      }
+      slideImg.style.display = "none";
+      slideVideo.pause(); slideVideo.style.display = "none";
+      content.style.display = st.hidden ? "none" : "flex";
+
+      if (style.bgType === "solid") stage.style.background = style.bgColor || "#0b1220";
+      else if (style.bgType === "custom_grad") stage.style.background = `linear-gradient(135deg, ${style.bgGradC1 || "#0f172a"} 0%, ${style.bgGradC2 || "#4f46e5"} 100%)`;
+      else if (style.bgType === "image" && style.bgImageUrl) stage.style.background = `url('${style.bgImageUrl}') center/cover no-repeat, #0b1220`;
+      else stage.style.background = GRADIENTS[style.bgPreset] || GRADIENTS.midnight_royal;
+      scrim.style.background = `rgba(0,0,0,${style.scrim != null ? Number(style.scrim) : 0.42})`;
+
+      stage.style.justifyContent = style.vAlign === "top" ? "flex-start" : (style.vAlign === "bottom" ? "flex-end" : "center");
+      content.style.textAlign = style.align || "center";
+      content.style.fontFamily = style.fontFamily || "Inter, system-ui, sans-serif";
+      mainText.style.color = style.textColor || "#fff";
+      mainText.style.fontSize = `${Number(style.fontSize) || 54}px`;
+      mainText.style.fontWeight = style.bold ? "700" : "400";
+      mainText.style.lineHeight = String(Number(style.lineHeight) || 1.25);
+      mainText.style.textTransform = style.textTransform === "uppercase" ? "uppercase" : "none";
+      mainText.textContent = st.text || "";
+
+      const isNonVerse = ["custom", "welcome", "song", "question", "prayer"].includes(st.mode);
+      refText.style.color = style.refColor || "#facc15";
+      refText.style.fontSize = `${Math.round(32 * (Number(style.refScale) || 1))}px`;
+      refText.style.fontStyle = style.refItalic ? "italic" : "normal";
+      refText.textContent = isNonVerse ? (st.title || "") : (`${st.ref || ""}${st.translation && style.showTranslation !== false ? ` (${st.translation})` : ""}`);
+
+      if (st.bannerActive && st.bannerText) {
+        banner.textContent = st.bannerText;
+        banner.style.display = "block";
+      } else {
+        banner.style.display = "none";
+      }
+    }
+
+    const ctx = cast.framework.CastReceiverContext.getInstance();
+    ctx.addCustomMessageListener(NS, (ev) => {
+      try { applyState(typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data); } catch (_) {}
+    });
+    const opts = new cast.framework.CastReceiverOptions();
+    opts.disableIdleTimeout = true;
+    ctx.start(opts);
+  </script>
+</body>
+</html>
