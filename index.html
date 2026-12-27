@@ -40,6 +40,16 @@
       padding: 12px 22px; font-size: 28px; font-weight: 700;
       display: none; text-align: left;
     }
+    #projLogo {
+      display: none; position: fixed; z-index: 6; pointer-events: none;
+      object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.45));
+    }
+    #projCountdown {
+      display: none; position: fixed; top: 24px; right: 28px; z-index: 7;
+      padding: 8px 16px; border-radius: 12px; background: rgba(0,0,0,0.58);
+      color: #fff; font-weight: 800; font-size: 28px; letter-spacing: 0.04em;
+      backdrop-filter: blur(6px); font-variant-numeric: tabular-nums;
+    }
     #blackout { position: fixed; inset: 0; background: #000; z-index: 20; display: none; }
     #statusDot {
       position: fixed; top: 14px; right: 16px; z-index: 30;
@@ -59,6 +69,8 @@
     </div>
   </div>
   <div id="banner"></div>
+  <img id="projLogo" alt="" />
+  <div id="projCountdown"></div>
   <div id="blackout"></div>
   <div id="statusDot"></div>
   <audio id="bgAudio" preload="auto" loop></audio>
@@ -93,7 +105,20 @@
     const bgAudio = document.getElementById("bgAudio");
     const slideImg = document.getElementById("slideImg");
     const slideVideo = document.getElementById("slideVideo");
+    const projLogo = document.getElementById("projLogo");
+    const projCountdown = document.getElementById("projCountdown");
     let lastAudioUrl = "";
+    let cdTimer = null;
+
+    function hexToRgba(hex, alpha) {
+      const m = String(hex || "#0b1220").replace("#", "");
+      const full = m.length === 3 ? m.split("").map((c) => c + c).join("") : m;
+      const n = parseInt(full, 16);
+      const r = isNaN(n) ? 11 : (n >> 16) & 255;
+      const g = isNaN(n) ? 18 : (n >> 8) & 255;
+      const b = isNaN(n) ? 32 : n & 255;
+      return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, Number(alpha) || 0))})`;
+    }
 
     function applyState(st) {
       if (!st || st.frozen) return;
@@ -136,11 +161,38 @@
       stage.style.justifyContent = style.vAlign === "top" ? "flex-start" : (style.vAlign === "bottom" ? "flex-end" : "center");
       content.style.textAlign = style.align || "center";
       content.style.fontFamily = style.fontFamily || "Inter, system-ui, sans-serif";
+      const tbMode = style.textBoxMode || "none";
+      if (tbMode === "card" || tbMode === "band") {
+        const tbCol = style.textBoxColor || "#0b1220";
+        const tbOp = style.textBoxOpacity != null ? Number(style.textBoxOpacity) : 0.62;
+        const tbRad = Number(style.textBoxRadius ?? 12);
+        const tbBW = Number(style.textBoxBorderWidth) || 0;
+        const tbBC = style.textBoxBorderColor || "#facc15";
+        content.style.width = tbMode === "band" ? "96vw" : "auto";
+        content.style.maxWidth = tbMode === "band" ? "96vw" : "92vw";
+        content.style.background = hexToRgba(tbCol, tbOp);
+        content.style.border = tbBW > 0 ? `${tbBW}px solid ${tbBC}` : "none";
+        content.style.borderRadius = `${tbRad}px`;
+        content.style.backdropFilter = "blur(8px)";
+        content.style.padding = "22px 32px";
+      } else {
+        content.style.width = "auto";
+        content.style.maxWidth = "92vw";
+        content.style.background = "transparent";
+        content.style.border = "none";
+        content.style.borderRadius = "0";
+        content.style.backdropFilter = "none";
+        content.style.padding = "0";
+      }
       mainText.style.color = style.textColor || "#fff";
       mainText.style.fontSize = `${Number(style.fontSize) || 54}px`;
       mainText.style.fontWeight = style.bold ? "700" : "400";
       mainText.style.lineHeight = String(Number(style.lineHeight) || 1.25);
+      mainText.style.letterSpacing = `${Number(style.letterSpacing) || 0}px`;
       mainText.style.textTransform = style.textTransform === "uppercase" ? "uppercase" : "none";
+      const tStrk = Number(style.textStroke) || 0;
+      mainText.style.webkitTextStroke = tStrk > 0 ? `${(tStrk * 0.6).toFixed(2)}px rgba(0,0,0,0.85)` : "0px transparent";
+      mainText.style.paintOrder = "stroke fill";
       mainText.textContent = st.text || "";
 
       const isNonVerse = ["custom", "welcome", "song", "question", "prayer"].includes(st.mode);
@@ -148,6 +200,39 @@
       refText.style.fontSize = `${Math.round(32 * (Number(style.refScale) || 1))}px`;
       refText.style.fontStyle = style.refItalic ? "italic" : "normal";
       refText.textContent = isNonVerse ? (st.title || "") : (`${st.ref || ""}${st.translation && style.showTranslation !== false ? ` (${st.translation})` : ""}`);
+
+      if (style.logoEnabled && style.logoUrl && st.mode !== "blackout") {
+        const corner = style.logoCorner || "br";
+        const sz = Math.max(6, Math.min(35, Number(style.logoSize) || 12));
+        projLogo.style.width = sz + "vw";
+        projLogo.style.maxHeight = (sz * 1.1) + "vh";
+        projLogo.style.top = (corner === "tl" || corner === "tr") ? "24px" : "auto";
+        projLogo.style.bottom = (corner === "bl" || corner === "br") ? "24px" : "auto";
+        projLogo.style.left = (corner === "tl" || corner === "bl") ? "28px" : "auto";
+        projLogo.style.right = (corner === "tr" || corner === "br") ? "28px" : "auto";
+        if (projLogo.dataset.src !== style.logoUrl) { projLogo.dataset.src = style.logoUrl; projLogo.src = style.logoUrl; }
+        projLogo.style.display = "block";
+      } else {
+        projLogo.style.display = "none";
+      }
+
+      if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+      const cdEnd = Number(st.countdownEnd || 0);
+      if (st.showCountdown && cdEnd > 0 && st.mode !== "blackout") {
+        const cdLbl = String(st.countdownLabel || "");
+        const tickCd = () => {
+          const rem = Math.max(0, Math.floor((cdEnd - Date.now()) / 1000));
+          const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+          const ss = String(rem % 60).padStart(2, "0");
+          projCountdown.textContent = (cdLbl ? cdLbl + " " : "") + `${mm}:${ss}`;
+          if (rem <= 0 && cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+        };
+        tickCd();
+        cdTimer = setInterval(tickCd, 1000);
+        projCountdown.style.display = "block";
+      } else {
+        projCountdown.style.display = "none";
+      }
 
       if (st.bannerActive && st.bannerText) {
         banner.textContent = st.bannerText;
