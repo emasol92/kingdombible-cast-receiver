@@ -326,7 +326,11 @@
       }
     });
     ctx.start(opts);
-    try { ctx.sendCustomMessage(NS, undefined, { ready: true }); } catch (_) {}
+    const reportSize = () => {
+      try { ctx.sendCustomMessage(NS, undefined, { ready: true, width: window.innerWidth, height: window.innerHeight }); } catch (_) {}
+    };
+    reportSize();
+    window.addEventListener("resize", reportSize);
   </script>
 </body>
 </html>
