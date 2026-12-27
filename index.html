@@ -200,6 +200,8 @@
       refText.style.fontSize = `${Math.round(32 * (Number(style.refScale) || 1))}px`;
       refText.style.fontStyle = style.refItalic ? "italic" : "normal";
       refText.textContent = isNonVerse ? (st.title || "") : (`${st.ref || ""}${st.translation && style.showTranslation !== false ? ` (${st.translation})` : ""}`);
+      if (style.refPosition === "top") content.insertBefore(refText, mainText);
+      else content.appendChild(refText);
 
       if (style.logoEnabled && style.logoUrl && st.mode !== "blackout") {
         const corner = style.logoCorner || "br";
