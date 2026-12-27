@@ -50,6 +50,12 @@
       color: #fff; font-weight: 800; font-size: 28px; letter-spacing: 0.04em;
       backdrop-filter: blur(6px); font-variant-numeric: tabular-nums;
     }
+    #projClock {
+      display: none; position: fixed; top: 24px; right: 28px; z-index: 7;
+      padding: 7px 15px; border-radius: 10px; background: rgba(0,0,0,0.48);
+      color: #fff; font-weight: 700; font-size: 24px; letter-spacing: 0.04em;
+      backdrop-filter: blur(6px); font-variant-numeric: tabular-nums;
+    }
     #blackout { position: fixed; inset: 0; background: #000; z-index: 20; display: none; }
     #statusDot {
       position: fixed; top: 14px; right: 16px; z-index: 30;
@@ -71,6 +77,7 @@
   <div id="banner"></div>
   <img id="projLogo" alt="" />
   <div id="projCountdown"></div>
+  <div id="projClock"></div>
   <div id="blackout"></div>
   <div id="statusDot"></div>
   <audio id="bgAudio" preload="auto" loop></audio>
@@ -107,8 +114,20 @@
     const slideVideo = document.getElementById("slideVideo");
     const projLogo = document.getElementById("projLogo");
     const projCountdown = document.getElementById("projCountdown");
+    const projClock = document.getElementById("projClock");
     let lastAudioUrl = "";
+    let lastAudioNonce = 0;
     let cdTimer = null;
+    let clkTimer = null;
+
+    function placeCorner(el, corner, padY = "24px", padX = "28px") {
+      if (!el) return;
+      const c = corner || "tr";
+      el.style.top = (c === "tl" || c === "tr") ? padY : "auto";
+      el.style.bottom = (c === "bl" || c === "br") ? padY : "auto";
+      el.style.left = (c === "tl" || c === "bl") ? padX : "auto";
+      el.style.right = (c === "tr" || c === "br") ? padX : "auto";
+    }
 
     function hexToRgba(hex, alpha) {
       const m = String(hex || "#0b1220").replace("#", "");
@@ -121,7 +140,26 @@
     }
 
     function applyState(st) {
-      if (!st || st.frozen) return;
+      if (!st) return;
+      // Handle TTS / Leer even when visual screen is frozen
+      if (st.audioNonce && st.audioNonce !== lastAudioNonce) {
+        lastAudioNonce = st.audioNonce;
+        try {
+          if (st.audioAction === "speak" && "speechSynthesis" in window) {
+            const spoken = [st.ref || st.title || "", st.text || ""].filter(Boolean).join(". ");
+            if (spoken) {
+              window.speechSynthesis.cancel();
+              const u = new SpeechSynthesisUtterance(spoken);
+              u.lang = "es-ES";
+              u.rate = Math.max(0.6, Math.min(2.0, Number(st.audioRate) || 1.0));
+              window.speechSynthesis.speak(u);
+            }
+          } else if (st.audioAction === "stop" && "speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+          }
+        } catch (_) {}
+      }
+      if (st.frozen) return;
       // Independent background music (NEVER interrupts slides!)
       if (st.bgMusicUrl && st.bgMusicPlaying) {
         if (lastAudioUrl !== st.bgMusicUrl) { lastAudioUrl = st.bgMusicUrl; bgAudio.src = st.bgMusicUrl; }
@@ -152,11 +190,12 @@
       slideVideo.pause(); slideVideo.style.display = "none";
       content.style.display = st.hidden ? "none" : "flex";
 
+      const gAng = style.gradientAngle || "135deg";
       if (style.bgType === "solid") stage.style.background = style.bgColor || "#0b1220";
-      else if (style.bgType === "custom_grad") stage.style.background = `linear-gradient(135deg, ${style.bgGradC1 || "#0f172a"} 0%, ${style.bgGradC2 || "#4f46e5"} 100%)`;
+      else if (style.bgType === "custom_grad") stage.style.background = `linear-gradient(${gAng}, ${style.bgGradC1 || "#0f172a"} 0%, ${style.bgGradC2 || "#4f46e5"} 100%)`;
       else if (style.bgType === "image" && style.bgImageUrl) stage.style.background = `url('${style.bgImageUrl}') center/cover no-repeat, #0b1220`;
-      else stage.style.background = GRADIENTS[style.bgPreset] || GRADIENTS.midnight_royal;
-      scrim.style.background = `rgba(0,0,0,${style.scrim != null ? Number(style.scrim) : 0.42})`;
+      else stage.style.background = (GRADIENTS[style.bgPreset] || GRADIENTS.midnight_royal).replace("135deg", gAng);
+      scrim.style.background = hexToRgba(style.scrimColor || "#000000", style.scrim != null ? Number(style.scrim) : 0.42);
 
       stage.style.justifyContent = style.vAlign === "top" ? "flex-start" : (style.vAlign === "bottom" ? "flex-end" : "center");
       content.style.textAlign = style.align || "center";
@@ -197,6 +236,7 @@
 
       const isNonVerse = ["custom", "welcome", "song", "question", "prayer"].includes(st.mode);
       refText.style.color = style.refColor || "#facc15";
+      refText.style.fontFamily = style.refFontFamily || style.fontFamily || "Inter, system-ui, sans-serif";
       refText.style.fontSize = `${Math.round(32 * (Number(style.refScale) || 1))}px`;
       refText.style.fontStyle = style.refItalic ? "italic" : "normal";
       refText.textContent = isNonVerse ? (st.title || "") : (`${st.ref || ""}${st.translation && style.showTranslation !== false ? ` (${st.translation})` : ""}`);
@@ -208,10 +248,8 @@
         const sz = Math.max(6, Math.min(35, Number(style.logoSize) || 12));
         projLogo.style.width = sz + "vw";
         projLogo.style.maxHeight = (sz * 1.1) + "vh";
-        projLogo.style.top = (corner === "tl" || corner === "tr") ? "24px" : "auto";
-        projLogo.style.bottom = (corner === "bl" || corner === "br") ? "24px" : "auto";
-        projLogo.style.left = (corner === "tl" || corner === "bl") ? "28px" : "auto";
-        projLogo.style.right = (corner === "tr" || corner === "br") ? "28px" : "auto";
+        projLogo.style.opacity = String(style.logoOpacity != null ? Number(style.logoOpacity) : 0.9);
+        placeCorner(projLogo, corner, "24px", "28px");
         if (projLogo.dataset.src !== style.logoUrl) { projLogo.dataset.src = style.logoUrl; projLogo.src = style.logoUrl; }
         projLogo.style.display = "block";
       } else {
@@ -222,12 +260,19 @@
       const cdEnd = Number(st.countdownEnd || 0);
       if (st.showCountdown && cdEnd > 0 && st.mode !== "blackout") {
         const cdLbl = String(st.countdownLabel || "");
+        const cdDone = String(st.countdownDoneText || "00:00");
+        placeCorner(projCountdown, st.countdownCorner || "tr", "24px", "28px");
+        projCountdown.style.color = st.countdownColor || "#ffffff";
         const tickCd = () => {
           const rem = Math.max(0, Math.floor((cdEnd - Date.now()) / 1000));
+          if (rem <= 0) {
+            projCountdown.textContent = cdDone;
+            if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+            return;
+          }
           const mm = String(Math.floor(rem / 60)).padStart(2, "0");
           const ss = String(rem % 60).padStart(2, "0");
           projCountdown.textContent = (cdLbl ? cdLbl + " " : "") + `${mm}:${ss}`;
-          if (rem <= 0 && cdTimer) { clearInterval(cdTimer); cdTimer = null; }
         };
         tickCd();
         cdTimer = setInterval(tickCd, 1000);
@@ -236,8 +281,26 @@
         projCountdown.style.display = "none";
       }
 
+      if (clkTimer) { clearInterval(clkTimer); clkTimer = null; }
+      if (st.showClock && st.mode !== "blackout") {
+        placeCorner(projClock, st.clockCorner || "tr", st.showCountdown ? "76px" : "24px", "28px");
+        const is24 = st.clockFormat === "24h";
+        const tickClk = () => {
+          const now = new Date();
+          projClock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !is24 });
+        };
+        tickClk();
+        clkTimer = setInterval(tickClk, 5000);
+        projClock.style.display = "block";
+      } else {
+        projClock.style.display = "none";
+      }
+
       if (st.bannerActive && st.bannerText) {
         banner.textContent = st.bannerText;
+        banner.style.borderLeftColor = st.bannerColor || "#facc15";
+        banner.style.top = st.bannerPos === "top" ? "3vh" : "auto";
+        banner.style.bottom = st.bannerPos === "top" ? "auto" : "3vh";
         banner.style.display = "block";
       } else {
         banner.style.display = "none";
