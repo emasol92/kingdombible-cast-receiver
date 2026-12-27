@@ -242,13 +242,26 @@
       }
     }
 
+    const statusDot = document.getElementById("statusDot");
     const ctx = cast.framework.CastReceiverContext.getInstance();
-    ctx.addCustomMessageListener(NS, (ev) => {
-      try { applyState(typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data); } catch (_) {}
-    });
     const opts = new cast.framework.CastReceiverOptions();
     opts.disableIdleTimeout = true;
+    opts.customNamespaces = {};
+    opts.customNamespaces[NS] = cast.framework.system.MessageType.JSON;
+    ctx.addCustomMessageListener(NS, (ev) => {
+      try {
+        if (statusDot) {
+          statusDot.style.background = "#38bdf8";
+          setTimeout(() => { statusDot.style.background = "rgba(34,197,94,0.65)"; }, 300);
+        }
+        const data = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+        applyState(data);
+      } catch (e) {
+        refText.textContent = "Error: " + (e && e.message ? e.message : "JSON");
+      }
+    });
     ctx.start(opts);
+    try { ctx.sendCustomMessage(NS, undefined, { ready: true }); } catch (_) {}
   </script>
 </body>
 </html>
