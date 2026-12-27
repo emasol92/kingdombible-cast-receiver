@@ -200,6 +200,10 @@
       stage.style.justifyContent = style.vAlign === "top" ? "flex-start" : (style.vAlign === "bottom" ? "flex-end" : "center");
       content.style.textAlign = style.align || "center";
       content.style.fontFamily = style.fontFamily || "Inter, system-ui, sans-serif";
+      const _px = Number(style.posX) || 0;
+      const _py = Number(style.posY) || 0;
+      const _sc = Math.max(0.5, Math.min(2.0, Number(style.contentScale) || 1));
+      content.style.transform = (_px || _py || _sc !== 1) ? `translate(${_px}%, ${_py}%) scale(${_sc})` : "none";
       const tbMode = style.textBoxMode || "none";
       if (tbMode === "card" || tbMode === "band") {
         const tbCol = style.textBoxColor || "#0b1220";
